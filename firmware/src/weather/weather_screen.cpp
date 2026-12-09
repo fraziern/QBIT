@@ -291,6 +291,8 @@ void weatherScreenDraw() {
     u8g2.sendBuffer();
 }
 
+bool weatherScreenHasData() { return _hasData; }
+
 bool weatherScreenRefreshNow() {
     bool ok = fetchWeatherData();
     if (ok) {

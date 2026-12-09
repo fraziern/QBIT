@@ -22,6 +22,9 @@ void weatherScreenDraw();
 // Returns true if fresh data was fetched successfully.
 bool weatherScreenRefreshNow();
 
+// True once at least one successful fetch has populated the cache.
+bool weatherScreenHasData();
+
 // Drop cached readings (e.g. after setWeatherLocation from NVS).
 void weatherScreenInvalidateCache();
 

@@ -61,6 +61,9 @@ static bool _negativeGif     = false;
 // Time format: true = 24h, false = 12h
 static bool _timeFormat24h   = true;
 
+// Idle cycle: rotate eyes -> clock -> weather instead of eyes only
+static bool _idleCycle       = false;
+
 // Weather factory defaults (used for static init and NVS fallbacks in loadSettings)
 static const char     kWeatherCityDefault[] = "DIT Robotics";
 static const char     kWeatherNameDefault[] = "DIT, Hsinchu";
@@ -78,6 +81,12 @@ static bool    _weatherManual      = false;
 // ==========================================================================
 bool getTimeFormat24h() { return _timeFormat24h; }
 void setTimeFormat24h(bool val) { _timeFormat24h = val; }
+
+// ==========================================================================
+//  Idle cycle
+// ==========================================================================
+bool getIdleCycle() { return _idleCycle; }
+void setIdleCycle(bool val) { _idleCycle = val; }
 
 
 // ==========================================================================
@@ -175,6 +184,7 @@ void loadSettings() {
     _flipMode        = _prefs.getBool("flipMode",  true);
     _negativeGif     = _prefs.getBool("negGif",    false);
     _timeFormat24h   = _prefs.getBool("time24h",   true);
+    _idleCycle       = _prefs.getBool("idleCycle", false);
     _trexHighScore   = _prefs.getUInt("trexHi",    0);
     _flappyHighScore = _prefs.getUInt("flappyHi",  0);
     _carHighScore    = _prefs.getUInt("carHi",     0);
@@ -232,6 +242,7 @@ void saveSettings() {
     _prefs.putBool("flipMode",   _flipMode);
     _prefs.putBool("negGif",     _negativeGif);
     _prefs.putBool("time24h",    _timeFormat24h);
+    _prefs.putBool("idleCycle",  _idleCycle);
     _prefs.putUInt("trexHi",     _trexHighScore);
     _prefs.putUInt("flappyHi",   _flappyHighScore);
     _prefs.putUInt("carHi",      _carHighScore);

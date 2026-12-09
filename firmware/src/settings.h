@@ -84,6 +84,10 @@ void setNegativeGif(bool val);
 bool getTimeFormat24h();
 void setTimeFormat24h(bool val);
 
+// --- Idle cycle (rotate eyes / clock / weather when idle) ---
+bool getIdleCycle();
+void setIdleCycle(bool val);
+
 // --- T-Rex Runner high score ---
 uint32_t getTrexHighScore();
 void     setTrexHighScore(uint32_t score);

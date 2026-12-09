@@ -102,8 +102,18 @@ struct SettingsPending {
     bool negativeGif;
     bool flipMode;
     bool timeFormat24h;
+    bool idleCycle;
 };
 static SettingsPending _settingsPending;
+
+// Idle cycle (eyes -> clock -> weather) while in GIF_PLAYBACK
+#define IDLE_EYES_MS     20000
+#define IDLE_CLOCK_MS     8000
+#define IDLE_WEATHER_MS   8000
+enum IdlePhase { IDLE_EYES, IDLE_CLOCK, IDLE_WEATHER };
+static IdlePhase     _idlePhase        = IDLE_EYES;
+static unsigned long _idlePhaseStartMs = 0;
+static unsigned long _idleClockDrawMs  = 0;
 
 // Helper: whether current display state is any in-game view
 static bool isGameDisplayState(DisplayState s) {
@@ -127,6 +137,10 @@ static void enterState(DisplayState newState) {
     _prevState = _state;
     _state = newState;
     _stateEntryMs = millis();
+    if (newState == GIF_PLAYBACK) {
+        _idlePhase        = IDLE_EYES;
+        _idlePhaseStartMs = _stateEntryMs;
+    }
 }
 
 // ==========================================================================
@@ -210,16 +224,17 @@ static void drawSettingsMenu() {
         return;
     }
 
-    // SETTINGS_OPTIONS: 5 items (QBIT Sound, GIF Invert, Flip Mode, Clock Format, [ SAVE ]). DBL = back.
-    static const char *labels[5] = {
+    // SETTINGS_OPTIONS: 6 items (QBIT Sound, GIF Invert, Flip Mode, Clock Format, Idle Cycle, [ SAVE ]). DBL = back.
+    static const char *labels[6] = {
         "QBIT Sound", "GIF Invert", "Flip Mode", "Clock Format",
-        "[ SAVE ]"
+        "Idle Cycle", "[ SAVE ]"
     };
-    bool vals[5] = {
+    bool vals[6] = {
         _settingsPending.gifSound,
         _settingsPending.negativeGif,
         _settingsPending.flipMode,
         _settingsPending.timeFormat24h,
+        _settingsPending.idleCycle,
         false
     };
 
@@ -231,11 +246,11 @@ static void drawSettingsMenu() {
 
     for (uint8_t row = 0; row < 4; row++) {
         uint8_t item = top + row;
-        if (item >= 5) break;
+        if (item >= 6) break;
 
         uint8_t y = (row + 1) * 15;
         bool isSelected = (item == _settingsCursor);
-        bool isActionRow = (item >= 4);
+        bool isActionRow = (item >= 5);
 
         if (isSelected) {
             u8g2.setDrawColor(1);
@@ -293,9 +308,84 @@ static void enterSettingsMenu() {
     _settingsPending    = { getBuzzerVolume() > 0,
                             getNegativeGif(),
                             getFlipMode(),
-                            getTimeFormat24h() };
+                            getTimeFormat24h(),
+                            getIdleCycle() };
     enterState(SETTINGS_MENU);
     drawSettingsMenu();
+}
+
+// Full-screen clock + date (shared by double-tap clock and idle cycle)
+static void drawClockView() {
+    String timeStr = timeManagerGetFormatted();
+    String dateStr = timeManagerGetDateFormatted();
+    u8g2.clearBuffer();
+    String timePart = timeStr;
+    String ampmPart;
+    if (!getTimeFormat24h()) {
+        int sp = timeStr.indexOf(" AM");
+        if (sp < 0) sp = timeStr.indexOf(" PM");
+        if (sp < 0) { sp = timeStr.indexOf("AM"); if (sp < 0) sp = timeStr.indexOf("PM"); }
+        if (sp >= 0) {
+            timePart = timeStr.substring(0, sp);
+            ampmPart = timeStr.substring(sp);
+        }
+    }
+    u8g2.setFont(u8g2_font_logisoso28_tn);
+    int16_t tw = (int16_t)u8g2.getStrWidth(timePart.c_str());
+    int16_t tx = (128 - tw) / 2;
+    if (tx < 0) tx = 0;
+    u8g2.drawStr((uint8_t)tx, 38, timePart.c_str());
+    u8g2.setFont(u8g2_font_6x13_tr);
+    uint8_t dw = u8g2.getStrWidth(dateStr.c_str());
+    if (ampmPart.length() > 0) {
+        uint8_t aw = u8g2.getStrWidth(ampmPart.c_str());
+        int16_t line2W = (int16_t)dw + 4 + (int16_t)aw;
+        int16_t line2X = (128 - line2W) / 2;
+        if (line2X < 0) line2X = 0;
+        u8g2.drawStr((uint8_t)line2X, 58, dateStr.c_str());
+        u8g2.drawStr((uint8_t)(line2X + dw + 4), 58, ampmPart.c_str());
+    } else {
+        u8g2.drawStr((128 - dw) / 2, 58, dateStr.c_str());
+    }
+    rotateBuffer180();
+    u8g2.sendBuffer();
+}
+
+// Idle cycle step: call instead of gifPlayerTick() when the cycle is enabled.
+static void idleCycleTick(unsigned long now) {
+    unsigned long inPhase = now - _idlePhaseStartMs;
+    switch (_idlePhase) {
+        case IDLE_EYES:
+            gifPlayerTick();
+            if (inPhase >= IDLE_EYES_MS) {
+                _idlePhase        = IDLE_CLOCK;
+                _idlePhaseStartMs = now;
+                _idleClockDrawMs  = now;
+                drawClockView();
+            }
+            break;
+        case IDLE_CLOCK:
+            if (now - _idleClockDrawMs >= 1000) {
+                _idleClockDrawMs = now;
+                drawClockView();
+            }
+            if (inPhase >= IDLE_CLOCK_MS) {
+                if (WiFi.status() == WL_CONNECTED || weatherScreenHasData()) {
+                    _idlePhase = IDLE_WEATHER;
+                    weatherScreenEnter();  // may block briefly if cache is stale
+                } else {
+                    _idlePhase = IDLE_EYES;
+                }
+                _idlePhaseStartMs = millis();
+            }
+            break;
+        case IDLE_WEATHER:
+            if (inPhase >= IDLE_WEATHER_MS) {
+                _idlePhase        = IDLE_EYES;
+                _idlePhaseStartMs = now;
+            }
+            break;
+    }
 }
 
 static void drawContributeScreen() {
@@ -620,6 +710,8 @@ void displayTask(void *param) {
                             }
                             break;
                         case SINGLE_TAP: {
+                            _idlePhase        = IDLE_EYES;  // tap during clock/weather returns to eyes
+                            _idlePhaseStartMs = now;
                             String next = gifPlayerNextShuffle();
                             if (next.length() > 0) {
                                 gifPlayerSetFile(next);
@@ -629,41 +721,7 @@ void displayTask(void *param) {
                         }
                         case DOUBLE_TAP:
                             enterState(HISTORY_TIME);
-                            {
-                                String timeStr = timeManagerGetFormatted();
-                                String dateStr = timeManagerGetDateFormatted();
-                                u8g2.clearBuffer();
-                                String timePart = timeStr;
-                                String ampmPart;
-                                if (!getTimeFormat24h()) {
-                                    int sp = timeStr.indexOf(" AM");
-                                    if (sp < 0) sp = timeStr.indexOf(" PM");
-                                    if (sp < 0) { sp = timeStr.indexOf("AM"); if (sp < 0) sp = timeStr.indexOf("PM"); }
-                                    if (sp >= 0) {
-                                        timePart = timeStr.substring(0, sp);
-                                        ampmPart = timeStr.substring(sp);
-                                    }
-                                }
-                                u8g2.setFont(u8g2_font_logisoso28_tn);
-                                int16_t tw = (int16_t)u8g2.getStrWidth(timePart.c_str());
-                                int16_t tx = (128 - tw) / 2;
-                                if (tx < 0) tx = 0;
-                                u8g2.drawStr((uint8_t)tx, 38, timePart.c_str());
-                                u8g2.setFont(u8g2_font_6x13_tr);
-                                uint8_t dw = u8g2.getStrWidth(dateStr.c_str());
-                                if (ampmPart.length() > 0) {
-                                    uint8_t aw = u8g2.getStrWidth(ampmPart.c_str());
-                                    int16_t line2W = (int16_t)dw + 4 + (int16_t)aw;
-                                    int16_t line2X = (128 - line2W) / 2;
-                                    if (line2X < 0) line2X = 0;
-                                    u8g2.drawStr((uint8_t)line2X, 58, dateStr.c_str());
-                                    u8g2.drawStr((uint8_t)(line2X + dw + 4), 58, ampmPart.c_str());
-                                } else {
-                                    u8g2.drawStr((128 - dw) / 2, 58, dateStr.c_str());
-                                }
-                                rotateBuffer180();
-                                u8g2.sendBuffer();
-                            }
+                            drawClockView();
                             break;
                         case LONG_PRESS:
                             enterSettingsMenu();
@@ -780,6 +838,7 @@ void displayTask(void *param) {
                             setNegativeGif(_settingsPending.negativeGif);
                             setFlipMode(_settingsPending.flipMode);
                             setTimeFormat24h(_settingsPending.timeFormat24h);
+                            setIdleCycle(_settingsPending.idleCycle);
                             saveSettings();
                             mqttPublishMuteState(getBuzzerVolume() == 0);
                             showText("[ Saved! ]", "", "Settings saved.", "");
@@ -796,6 +855,7 @@ void displayTask(void *param) {
                                 case 1: _settingsPending.negativeGif   = !_settingsPending.negativeGif;   break;
                                 case 2: _settingsPending.flipMode      = !_settingsPending.flipMode;      break;
                                 case 3: _settingsPending.timeFormat24h = !_settingsPending.timeFormat24h; break;
+                                case 4: _settingsPending.idleCycle     = !_settingsPending.idleCycle;     break;
                             }
                             drawSettingsMenu();
                         } else if (gesture.type == LONG_PRESS || gesture.type == DOUBLE_TAP) {
@@ -804,14 +864,14 @@ void displayTask(void *param) {
                         }
                     } else {
                         if (gesture.type == SINGLE_TAP) {
-                            _settingsCursor = (_settingsCursor + 1) % 5;
+                            _settingsCursor = (_settingsCursor + 1) % 6;
                             drawSettingsMenu();
                         } else if (gesture.type == DOUBLE_TAP) {
                             _settingsCursor = 0;
                             enterState(SETTINGS_MENU);
                             drawSettingsMenu();
                         } else if (gesture.type == LONG_PRESS) {
-                            if (_settingsCursor == 4) {
+                            if (_settingsCursor == 5) {
                                 _settingsConfirming = true;
                                 showText("[ Save Settings? ]",
                                          "",
@@ -1127,7 +1187,8 @@ void displayTask(void *param) {
                             updatePromptStartMs = 0;
                         }
                     } else if (!_offlineShown) {
-                        gifPlayerTick();
+                        if (getIdleCycle()) idleCycleTick(now);
+                        else gifPlayerTick();
                     }
                 }
                 break;
