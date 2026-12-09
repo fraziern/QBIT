@@ -71,6 +71,8 @@ extern float   getWeatherLon();
 extern String  getWeatherDisplayName();
 extern void    setWeatherLocation(float lat, float lon,
                                    const String &city, const String &displayName);
+extern bool    getWeatherFahrenheit();
+extern void    setWeatherFahrenheit(bool fahrenheit);
 // Cache invalidation (defined in weather_screen.cpp).
 extern void weatherScreenInvalidateCache();
 extern bool weatherScreenRefreshNow();

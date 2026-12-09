@@ -116,6 +116,10 @@ void    setWeatherDisplayName(const String &name);
 void    setWeatherLocation(float lat, float lon,
                            const String &city, const String &displayName);
 
+// Temperature unit for the weather screen: true = Fahrenheit (default), false = Celsius.
+bool getWeatherFahrenheit();
+void setWeatherFahrenheit(bool fahrenheit);  // persists immediately
+
 // When false, weather location may be updated from IP (same pass as timezone auto-detect).
 // Set true after the user saves a location in the web dashboard.
 bool getWeatherManual();

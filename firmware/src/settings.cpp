@@ -75,6 +75,7 @@ static float   _weatherLat         = kWeatherLatDefault;
 static float   _weatherLon         = kWeatherLonDefault;
 static String  _weatherDisplayName = kWeatherNameDefault;
 static bool    _weatherManual      = false;
+static bool    _weatherFahrenheit  = true;   // default F
 
 // ==========================================================================
 //  Time format (24h/12h)
@@ -204,6 +205,7 @@ void loadSettings() {
     } else {
         _weatherManual = false;
     }
+    _weatherFahrenheit = _prefs.getBool("wtF", true);
 
     xSemaphoreGive(_prefsMutex);
 
@@ -252,6 +254,7 @@ void saveSettings() {
     _prefs.putFloat("wtLon",     _weatherLon);
     _prefs.putString("wtName",   _weatherDisplayName);
     _prefs.putBool("wtMan",      _weatherManual);
+    _prefs.putBool("wtF",        _weatherFahrenheit);
     xSemaphoreGive(_prefsMutex);
     Serial.println("Settings saved to NVS");
 }
@@ -424,6 +427,16 @@ void setWeatherLocation(float lat, float lon,
         xSemaphoreGive(_prefsMutex);
     }
     weatherScreenInvalidateCache();
+}
+
+bool getWeatherFahrenheit() { return _weatherFahrenheit; }
+
+void setWeatherFahrenheit(bool fahrenheit) {
+    _weatherFahrenheit = fahrenheit;
+    if (_prefsReady && xSemaphoreTake(_prefsMutex, portMAX_DELAY) == pdTRUE) {
+        _prefs.putBool("wtF", _weatherFahrenheit);
+        xSemaphoreGive(_prefsMutex);
+    }
 }
 
 bool getWeatherManual() { return _weatherManual; }

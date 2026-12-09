@@ -584,6 +584,30 @@ dz.addEventListener('drop', function (e) {
   var btnSave   = document.getElementById('btnWtSave');
   var wtMsg     = document.getElementById('wtMsg');
   var _selected = null; // {lat, lon, name, country}
+  var btnUnit   = document.getElementById('btnWtUnit');
+  var _unit     = 'F';
+
+  function applyUnit(u) {
+    _unit = (u === 'C') ? 'C' : 'F';
+    btnUnit.textContent = '°' + _unit;
+  }
+
+  btnUnit.addEventListener('click', function () {
+    var next = (_unit === 'F') ? 'C' : 'F';
+    btnUnit.disabled = true;
+    fetch('/api/weather?unit=' + next, { method: 'POST' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (d) { applyUnit(d && d.unit); })
+      .catch(function (e) {
+        wtMsg.className = 'msg error';
+        wtMsg.textContent = 'Unit change failed: ' + (e && e.message ? e.message : 'unknown error');
+        wtMsg.style.display = 'block';
+      })
+      .finally(function () { btnUnit.disabled = false; });
+  });
 
   function applyWeatherLocation(d) {
     var name = (d && (d.displayName || d.display_name || d.city)) || '--';
@@ -599,6 +623,7 @@ dz.addEventListener('drop', function (e) {
       })
       .then(function (d) {
         applyWeatherLocation(d);
+        if (d && d.unit) applyUnit(d.unit);
       })
       .catch(function () {});
   }

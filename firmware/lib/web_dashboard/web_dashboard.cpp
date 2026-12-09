@@ -695,6 +695,7 @@ static void handleGetWeather(AsyncWebServerRequest *request) {
     doc["displayName"] = getWeatherDisplayName();
     // Keep snake_case alias for backward compatibility across UI versions.
     doc["display_name"] = getWeatherDisplayName();
+    doc["unit"]         = getWeatherFahrenheit() ? "F" : "C";
     String json;
     serializeJson(doc, json);
     request->send(200, "application/json", json);
@@ -710,7 +711,18 @@ static bool getParamValue(AsyncWebServerRequest *request, const char *name, Stri
 }
 
 // POST /api/weather?lat=&lon=&display_name=&city=&save=1  → updated JSON
+// POST /api/weather?unit=F|C  → set temperature unit (can be combined with the above)
 static void handlePostWeather(AsyncWebServerRequest *request) {
+    String unitStr;
+    if (getParamValue(request, "unit", unitStr)) {
+        unitStr.trim();
+        unitStr.toUpperCase();
+        if (unitStr != "F" && unitStr != "C") {
+            request->send(400, "application/json", "{\"error\":\"unit must be F or C\"}");
+            return;
+        }
+        setWeatherFahrenheit(unitStr == "F");
+    }
     String latStr, lonStr;
     if (getParamValue(request, "lat", latStr) && getParamValue(request, "lon", lonStr)) {
         float lat = latStr.toFloat();

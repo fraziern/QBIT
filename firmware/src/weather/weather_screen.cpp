@@ -265,20 +265,23 @@ void weatherScreenDraw() {
     u8g2.setFont(u8g2_font_6x10_tr);
     u8g2.drawStr(rightTextX, yHumidValue, humBuf);
 
-    int tempInt = (int)(_temperature + (_temperature >= 0 ? 0.5f : -0.5f));
+    const bool useF = getWeatherFahrenheit();
+    const float tempShown = useF ? (_temperature * 9.0f / 5.0f + 32.0f) : _temperature;  // cache is always Celsius
+    int tempInt = (int)(tempShown + (tempShown >= 0 ? 0.5f : -0.5f));
     char tempNumBuf[8];
     // Some u8g2 fonts don't include the degree glyph; draw it manually.
     snprintf(tempNumBuf, sizeof(tempNumBuf), "%d", tempInt);
     u8g2.setFont(u8g2_font_7x14B_tr);
     uint8_t numW = u8g2.getStrWidth(tempNumBuf);
-    uint8_t cW = u8g2.getStrWidth("C");
+    const char *unitStr = useF ? "F" : "C";
+    uint8_t cW = u8g2.getStrWidth(unitStr);
     const uint8_t unitGap = 4; // visual space between number and C
     uint8_t tempValW = numW + unitGap + cW;
     int tempX = (leftW - tempValW) / 2;
     int tempY = 62;
     int cX = tempX + numW + unitGap;
     u8g2.drawStr(tempX, tempY, tempNumBuf);
-    u8g2.drawStr(cX, tempY, "C");
+    u8g2.drawStr(cX, tempY, unitStr);
     // Degree marker sits in the gap before 'C' to avoid overlap.
     int degX = cX - 2;
     int degY = tempY - 11;
