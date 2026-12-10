@@ -8,7 +8,6 @@
 //
 //  APIs used (plain HTTP, no HTTPS — avoids cert overhead on ESP32-C3):
 //    Weather: http://api.open-meteo.com  (redirects to HTTPS internally)
-//    AQI:     http://air-quality-api.open-meteo.com (European AQI index)
 //
 //  NOTE: We use plain http:// so WiFiClient (not WiFiClientSecure) is
 //  sufficient, keeping RAM usage low.  HTTPClient follows redirects like the
@@ -24,6 +23,8 @@
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <WiFi.h>
+#include <math.h>
+#include <time.h>
 
 // ==========================================================================
 //  External display object (created in main.cpp, used by display_task.cpp)
@@ -47,70 +48,38 @@ static unsigned long _lastFetchMs     = 0;
 static bool          _hasData         = false;
 
 static float    _temperature          = 0.0f;
-static uint8_t  _humidity             = 0;
+static float    _tempHigh             = 0.0f;  // today, Celsius
+static float    _tempLow              = 0.0f;
+static int16_t  _precipMax            = -1;    // today max precip probability %, -1 = unavailable
 static uint8_t  _wmoCode              = 0;
-static int16_t  _aqi                  = -1;   // European AQI; -1 = unavailable
 
-static void drawXbm2x(int x, int y, uint8_t w, uint8_t h, const uint8_t *bits) {
-    uint8_t bytesPerRow = (w + 7) >> 3;
-    for (uint8_t py = 0; py < h; py++) {
-        for (uint8_t px = 0; px < w; px++) {
-            uint16_t idx = (uint16_t)py * bytesPerRow + (px >> 3);
-            uint8_t b = pgm_read_byte(bits + idx);
-            if (b & (1U << (px & 7))) {
-                u8g2.drawBox(x + (px * 2), y + (py * 2), 2, 2);
-            }
-        }
-    }
+// --------------------------------------------------------------------------
+//  Moon phase (computed locally from system time; no API needed)
+//  Returns 0..1: 0 = new, 0.25 = first quarter, 0.5 = full, 0.75 = last quarter
+// --------------------------------------------------------------------------
+static bool moonPhaseAvailable() { return time(nullptr) > 24 * 3600; }
+
+static float moonPhase() {
+    const double kSynodic = 29.530588853;
+    const double kRefNewMoon = 947182440.0;  // 2000-01-06 18:14 UTC
+    double days = ((double)time(nullptr) - kRefNewMoon) / 86400.0;
+    double p = fmod(days / kSynodic, 1.0);
+    if (p < 0) p += 1.0;
+    return (float)p;
 }
 
-// Map European AQI score to 1..5 quality level (5 = worst).
-static uint8_t getAqiLevel(int16_t aqi) {
-    if (aqi < 0)   return 0;
-    if (aqi <= 20) return 1;
-    if (aqi <= 40) return 2;
-    if (aqi <= 60) return 3;
-    if (aqi <= 80) return 4;
-    return 5;
-}
-
-// Tiny AQI icon: face-style mood changes with AQI quality.
-static void drawAqiIcon(int x, int y, int16_t aqi) {
-    u8g2.drawCircle(x + 5, y + 5, 5, U8G2_DRAW_ALL);
-    uint8_t level = getAqiLevel(aqi);
-
-    // Eyes
-    u8g2.drawPixel(x + 3, y + 4);
-    u8g2.drawPixel(x + 7, y + 4);
-
-    if (level == 0) {
-        // Unknown AQI: neutral dash mouth.
-        u8g2.drawHLine(x + 3, y + 8, 5);
-        return;
-    }
-
-    if (level <= 2) {
-        // Good/Fair: smile
-        u8g2.drawPixel(x + 3, y + 7);
-        u8g2.drawPixel(x + 4, y + 8);
-        u8g2.drawPixel(x + 5, y + 8);
-        u8g2.drawPixel(x + 6, y + 8);
-        u8g2.drawPixel(x + 7, y + 7);
-    } else if (level == 3) {
-        // Moderate: flat
-        u8g2.drawHLine(x + 3, y + 8, 5);
-    } else {
-        // Poor/Very poor: sad
-        u8g2.drawPixel(x + 3, y + 9);
-        u8g2.drawPixel(x + 4, y + 8);
-        u8g2.drawPixel(x + 5, y + 8);
-        u8g2.drawPixel(x + 6, y + 8);
-        u8g2.drawPixel(x + 7, y + 9);
-        if (level == 5) {
-            // Very poor: add eyebrows
-            u8g2.drawLine(x + 2, y + 3, x + 4, y + 2);
-            u8g2.drawLine(x + 6, y + 2, x + 8, y + 3);
-        }
+// Outline circle with the lit portion filled (northern-hemisphere orientation).
+static void drawMoon(int cx, int cy, int r, float phase) {
+    u8g2.drawCircle(cx, cy, r, U8G2_DRAW_ALL);
+    float c = cosf(phase * 2.0f * (float)M_PI);
+    bool waxing = phase < 0.5f;
+    for (int dy = -r; dy <= r; dy++) {
+        int w = (int)(sqrtf((float)(r * r - dy * dy)) + 0.5f);
+        int t = (int)(w * c + (c >= 0 ? 0.5f : -0.5f));
+        int x0, x1;
+        if (waxing) { x0 = t;  x1 = w; }    // lit on the right
+        else        { x0 = -w; x1 = -t; }   // lit on the left
+        if (x1 >= x0) u8g2.drawHLine(cx + x0, cy + dy, x1 - x0 + 1);
     }
 }
 
@@ -132,7 +101,7 @@ static String httpGet(const char *url) {
 }
 
 // ==========================================================================
-//  Fetch fresh weather + AQI from Open-Meteo
+//  Fetch fresh weather from Open-Meteo
 // ==========================================================================
 static bool fetchWeatherData() {
     float lat = getWeatherLat();
@@ -143,8 +112,9 @@ static bool fetchWeatherData() {
     snprintf(weatherUrl, sizeof(weatherUrl),
         "http://api.open-meteo.com/v1/forecast"
         "?latitude=%.4f&longitude=%.4f"
-        "&current=temperature_2m,relative_humidity_2m,weather_code"
-        "&forecast_days=1",
+        "&current=temperature_2m,weather_code"
+        "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max"
+        "&timezone=auto&forecast_days=1",
         lat, lon);
 
     String weatherBody = httpGet(weatherUrl);
@@ -157,27 +127,11 @@ static bool fetchWeatherData() {
         JsonObject cur = doc["current"];
         if (cur.isNull()) return false;
         _temperature = cur["temperature_2m"].as<float>();
-        _humidity    = (uint8_t)cur["relative_humidity_2m"].as<int>();
         _wmoCode     = (uint8_t)cur["weather_code"].as<int>();
-    }
-
-    _aqi = -1;
-    char aqiUrl[256];
-    snprintf(aqiUrl, sizeof(aqiUrl),
-        "http://air-quality-api.open-meteo.com/v1/air-quality"
-        "?latitude=%.4f&longitude=%.4f"
-        "&current=european_aqi",
-        lat, lon);
-
-    String aqiBody = httpGet(aqiUrl);
-    if (aqiBody.length() > 0) {
-        JsonDocument doc;
-        if (!deserializeJson(doc, aqiBody)) {
-            JsonObject cur = doc["current"];
-            if (!cur.isNull() && cur["european_aqi"].is<int>()) {
-                _aqi = (int16_t)cur["european_aqi"].as<int>();
-            }
-        }
+        JsonObject day = doc["daily"];
+        _tempHigh  = day["temperature_2m_max"][0] | _temperature;
+        _tempLow   = day["temperature_2m_min"][0] | _temperature;
+        _precipMax = day["precipitation_probability_max"][0] | -1;
     }
 
     return true;
@@ -188,8 +142,8 @@ static bool fetchWeatherData() {
 //
 //  Current visual style is intentionally "info-only" (no frame or dividers).
 //  Content is arranged in two logical columns using `dividerX`:
-//    - Left side: large condition icon and temperature value
-//    - Right side: AQI + humidity (icons then spaced text, within 128px width)
+//    - Left side: condition icon, moon phase and large temperature
+//    - Right side: today's high / low and max precipitation chance
 // ==========================================================================
 void weatherScreenDraw() {
     if (!_hasData) {
@@ -201,23 +155,14 @@ void weatherScreenDraw() {
     u8g2.setFontMode(1);   // transparent — text doesn't black out background
     u8g2.setBitmapMode(1); // transparent — XBM doesn't black out background
 
-    const uint8_t dividerX = 54;          // logical split; no divider line is drawn
+    const uint8_t dividerX = 62;        // logical split; no divider line is drawn
     const uint8_t leftW = dividerX;
     const uint8_t rightX = dividerX + 1;
 
-    // Vertical: extra space below title before main blocks (~3px).
-    const uint8_t kGapBelowTitle = 3;
-    const uint8_t yIconMain     = 14 + kGapBelowTitle;   // big condition icon (2x16 → ~48px tall)
-    const uint8_t yAqiIcon      = 18 + kGapBelowTitle;
-    const uint8_t yAqiLabel     = 25 + kGapBelowTitle;
-    const uint8_t yAqiValue     = 35 + kGapBelowTitle;
-    const uint8_t yHumidIcon    = 41 + kGapBelowTitle;
-    const uint8_t yHumidLabel   = 48 + kGapBelowTitle;
-    const uint8_t yHumidValue   = 58 + kGapBelowTitle;
-
-    // Right column: small icons (~11px) then a clear gap before text (fits in 128px).
-    const uint8_t rightIconX = rightX + 3;
-    const uint8_t rightTextX = rightIconX + 11 + 6; // icon width + gap
+    // Right column: three label/value rows; labels left, values right-aligned.
+    const uint8_t rightLabelX = rightX + 4;
+    const uint8_t rightValueEnd = 124;
+    const uint8_t yRow1 = 28, yRow2 = 42, yRow3 = 56;
 
     // --- Top bar: location name ---
     u8g2.setFont(u8g2_font_6x10_tr);
@@ -234,58 +179,60 @@ void weatherScreenDraw() {
     uint8_t locW = u8g2.getStrWidth(title.c_str());
     u8g2.drawStr((128 - locW) / 2, 10, title.c_str());
 
-    // --- Condition icon ---
+    // --- Condition icon (1x) + moon phase, top of left column ---
     WeatherIconInfo ico = getWeatherIcon(_wmoCode);
+    const uint8_t yTopRow = 15;
+    const uint8_t moonR = 7;
+    const uint8_t gapTop = 8;
+    uint8_t topW = ico.width + gapTop + moonR * 2 + 1;
+    uint8_t topX = (leftW - topW) / 2;
+    u8g2.drawXBM(topX, yTopRow, ico.width, 16, ico.bits);
+    if (moonPhaseAvailable()) {
+        drawMoon(topX + ico.width + gapTop + moonR, yTopRow + 8, moonR, moonPhase());
+    }
 
-    // Left column: enlarged condition icon
-    uint8_t iconW = ico.width * 2;
-    uint8_t liX = (leftW - iconW) / 2;
-    drawXbm2x(liX, yIconMain, ico.width, 16, ico.bits);
-
-    // --- Right column (AQI + Humidity) ---
-    drawAqiIcon(rightIconX, yAqiIcon, _aqi);
-    u8g2.drawXBM(rightIconX, yHumidIcon, 11, 16, WEATHER_HUMID_ICON);
-
-    u8g2.setFont(u8g2_font_5x8_tr);
-    u8g2.drawStr(rightTextX, yAqiLabel, "EU AQI");
-
-    char aqiBuf[8];
-    if (_aqi >= 0)
-        snprintf(aqiBuf, sizeof(aqiBuf), "%d", (int)_aqi);
-    else
-        strlcpy(aqiBuf, "--", sizeof(aqiBuf));
-    u8g2.setFont(u8g2_font_6x10_tr);
-    u8g2.drawStr(rightTextX, yAqiValue, aqiBuf);
-
-    u8g2.setFont(u8g2_font_5x8_tr);
-    u8g2.drawStr(rightTextX, yHumidLabel, "Humidity");
-
-    char humBuf[8];
-    snprintf(humBuf, sizeof(humBuf), "%u%%", (unsigned)_humidity);
-    u8g2.setFont(u8g2_font_6x10_tr);
-    u8g2.drawStr(rightTextX, yHumidValue, humBuf);
-
+    // --- Right column: high / low / precipitation chance ---
     const bool useF = getWeatherFahrenheit();
+    auto toShown = [useF](float c) {
+        float v = useF ? (c * 9.0f / 5.0f + 32.0f) : c;  // cache is always Celsius
+        return (int)(v + (v >= 0 ? 0.5f : -0.5f));
+    };
+    auto drawRow = [&](uint8_t y, const char *label, const char *val) {
+        u8g2.setFont(u8g2_font_6x10_tr);
+        u8g2.drawStr(rightLabelX, y, label);
+        u8g2.drawStr(rightValueEnd - u8g2.getStrWidth(val), y, val);
+    };
+    char buf[12];
+    snprintf(buf, sizeof(buf), "%d", toShown(_tempHigh));
+    drawRow(yRow1, "High", buf);
+    snprintf(buf, sizeof(buf), "%d", toShown(_tempLow));
+    drawRow(yRow2, "Low", buf);
+    if (_precipMax >= 0) snprintf(buf, sizeof(buf), "%d%%", (int)_precipMax);
+    else strlcpy(buf, "--", sizeof(buf));
+    drawRow(yRow3, "Rain", buf);
+
     const float tempShown = useF ? (_temperature * 9.0f / 5.0f + 32.0f) : _temperature;  // cache is always Celsius
     int tempInt = (int)(tempShown + (tempShown >= 0 ? 0.5f : -0.5f));
     char tempNumBuf[8];
     // Some u8g2 fonts don't include the degree glyph; draw it manually.
     snprintf(tempNumBuf, sizeof(tempNumBuf), "%d", tempInt);
-    u8g2.setFont(u8g2_font_7x14B_tr);
+    u8g2.setFont(u8g2_font_logisoso22_tn);   // large digits (22px tall)
     uint8_t numW = u8g2.getStrWidth(tempNumBuf);
     const char *unitStr = useF ? "F" : "C";
+    u8g2.setFont(u8g2_font_7x14B_tr);
     uint8_t cW = u8g2.getStrWidth(unitStr);
-    const uint8_t unitGap = 4; // visual space between number and C
+    const uint8_t unitGap = 5; // room for the degree marker
     uint8_t tempValW = numW + unitGap + cW;
     int tempX = (leftW - tempValW) / 2;
+    if (tempX < 0) tempX = 0;
     int tempY = 62;
     int cX = tempX + numW + unitGap;
+    u8g2.setFont(u8g2_font_logisoso22_tn);
     u8g2.drawStr(tempX, tempY, tempNumBuf);
-    u8g2.drawStr(cX, tempY, unitStr);
-    // Degree marker sits in the gap before 'C' to avoid overlap.
-    int degX = cX - 2;
-    int degY = tempY - 11;
-    u8g2.drawCircle(degX, degY, 1, U8G2_DRAW_ALL);
+    u8g2.setFont(u8g2_font_7x14B_tr);
+    u8g2.drawStr(cX, tempY - 8, unitStr);
+    // Degree marker next to the unit, near the top of the digits.
+    u8g2.drawCircle(cX - 2, tempY - 20, 1, U8G2_DRAW_ALL);
 
     u8g2.setFontMode(0);
     u8g2.setBitmapMode(0);

@@ -313,10 +313,14 @@ static void handleDelete(AsyncWebServerRequest *request) {
 // ==========================================================================
 
 static void handleGetSettings(AsyncWebServerRequest *request) {
-    StaticJsonDocument<128> doc;
+    StaticJsonDocument<256> doc;
     doc["speed"]      = getPlaybackSpeed();
     doc["brightness"] = getDisplayBrightness();
     doc["volume"]     = getBuzzerVolume();
+    doc["idleCycle"]  = getIdleCycle();
+    doc["idleEyes"]   = getIdleEyesSec();
+    doc["idleClock"]  = getIdleClockSec();
+    doc["idleWeather"] = getIdleWeatherSec();
     String json;
     serializeJson(doc, json);
     request->send(200, "application/json", json);
@@ -334,6 +338,21 @@ static void handlePostSettings(AsyncWebServerRequest *request) {
     if (request->hasParam("volume")) {
         int v = request->getParam("volume")->value().toInt();
         if (v >= 0 && v <= 100) setBuzzerVolume((uint8_t)v);
+    }
+    if (request->hasParam("idleCycle")) {
+        setIdleCycle(request->getParam("idleCycle")->value().toInt() != 0);
+    }
+    if (request->hasParam("idleEyes")) {
+        int v = request->getParam("idleEyes")->value().toInt();
+        if (v >= 1 && v <= 120) setIdleEyesSec((uint16_t)v);
+    }
+    if (request->hasParam("idleClock")) {
+        int v = request->getParam("idleClock")->value().toInt();
+        if (v >= 1 && v <= 120) setIdleClockSec((uint16_t)v);
+    }
+    if (request->hasParam("idleWeather")) {
+        int v = request->getParam("idleWeather")->value().toInt();
+        if (v >= 1 && v <= 120) setIdleWeatherSec((uint16_t)v);
     }
     // If save=1 is passed, persist to NVS
     if (request->hasParam("save")) {

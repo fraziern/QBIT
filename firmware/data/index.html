@@ -217,6 +217,30 @@
   </div>
 
   <div class="card collapsible collapsed">
+    <div class="card-title">Idle Cycle</div>
+    <div class="setting">
+      <label class="setting-label">Enabled</label>
+      <button class="btn btn-mute" id="btnIdle" type="button">OFF</button>
+    </div>
+    <div class="setting">
+      <label class="setting-label">Eyes</label>
+      <input type="range" id="rIdleEyes" min="1" max="120" value="20" class="slider">
+      <span class="setting-val" id="vIdleEyes">20s</span>
+    </div>
+    <div class="setting">
+      <label class="setting-label">Clock</label>
+      <input type="range" id="rIdleClock" min="1" max="120" value="8" class="slider">
+      <span class="setting-val" id="vIdleClock">8s</span>
+    </div>
+    <div class="setting">
+      <label class="setting-label">Weather</label>
+      <input type="range" id="rIdleWeather" min="1" max="120" value="8" class="slider">
+      <span class="setting-val" id="vIdleWeather">8s</span>
+    </div>
+    <button class="btn btn-save" id="btnIdleSave">Save</button>
+  </div>
+
+  <div class="card collapsible collapsed">
     <div class="card-title">Weather</div>
     <div class="setting">
       <label class="setting-label">Location</label>

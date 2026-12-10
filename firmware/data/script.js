@@ -367,6 +367,60 @@ function setMqttPill(el, enabled, connected) {
   });
 })();
 
+// Idle cycle controls -- enable toggle and per-phase durations
+(function () {
+  var btn = document.getElementById('btnIdle');
+  var btnSave = document.getElementById('btnIdleSave');
+  var sl = {
+    idleEyes:    [document.getElementById('rIdleEyes'),    document.getElementById('vIdleEyes')],
+    idleClock:   [document.getElementById('rIdleClock'),   document.getElementById('vIdleClock')],
+    idleWeather: [document.getElementById('rIdleWeather'), document.getElementById('vIdleWeather')]
+  };
+  var _on = false;
+
+  function updateBtn() {
+    btn.textContent = _on ? 'ON' : 'OFF';
+    btn.classList.toggle('muted', !_on);
+  }
+  function post(key, val) {
+    return fetch('/api/settings?' + key + '=' + val, { method: 'POST' });
+  }
+
+  fetch('/api/settings').then(function (r) { return r.json(); }).then(function (s) {
+    _on = !!s.idleCycle;
+    updateBtn();
+    Object.keys(sl).forEach(function (k) {
+      if (s[k] != null) { sl[k][0].value = s[k]; sl[k][1].textContent = s[k] + 's'; }
+    });
+  }).catch(function () {});
+
+  btn.addEventListener('click', function () {
+    _on = !_on;
+    updateBtn();
+    post('idleCycle', _on ? 1 : 0).catch(function () {});
+  });
+
+  var _t = {};
+  Object.keys(sl).forEach(function (k) {
+    sl[k][0].addEventListener('input', function () {
+      sl[k][1].textContent = sl[k][0].value + 's';
+      clearTimeout(_t[k]);
+      _t[k] = setTimeout(function () { post(k, sl[k][0].value).catch(function () {}); }, 150);
+    });
+  });
+
+  btnSave.addEventListener('click', function () {
+    btnSave.disabled = true;
+    fetch('/api/settings?save=1', { method: 'POST' })
+      .then(function () { btnSave.classList.add('saved'); btnSave.textContent = 'Saved'; })
+      .catch(function () {})
+      .finally(function () {
+        btnSave.disabled = false;
+        setTimeout(function () { btnSave.classList.remove('saved'); btnSave.textContent = 'Save'; }, 2000);
+      });
+  });
+})();
+
 // Settings controls -- fetch current values and send changes on input
 (function () {
   var rSpeed  = document.getElementById('rSpeed');

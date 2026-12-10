@@ -87,6 +87,13 @@ void setTimeFormat24h(bool val);
 // --- Idle cycle (rotate eyes / clock / weather when idle) ---
 bool getIdleCycle();
 void setIdleCycle(bool val);
+// Phase durations in seconds (1..120); persisted with saveSettings().
+uint16_t getIdleEyesSec();
+uint16_t getIdleClockSec();
+uint16_t getIdleWeatherSec();
+void setIdleEyesSec(uint16_t sec);
+void setIdleClockSec(uint16_t sec);
+void setIdleWeatherSec(uint16_t sec);
 
 // --- T-Rex Runner high score ---
 uint32_t getTrexHighScore();

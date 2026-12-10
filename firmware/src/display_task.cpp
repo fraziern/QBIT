@@ -107,9 +107,6 @@ struct SettingsPending {
 static SettingsPending _settingsPending;
 
 // Idle cycle (eyes -> clock -> weather) while in GIF_PLAYBACK
-#define IDLE_EYES_MS     20000
-#define IDLE_CLOCK_MS     8000
-#define IDLE_WEATHER_MS   8000
 enum IdlePhase { IDLE_EYES, IDLE_CLOCK, IDLE_WEATHER };
 static IdlePhase     _idlePhase        = IDLE_EYES;
 static unsigned long _idlePhaseStartMs = 0;
@@ -357,7 +354,7 @@ static void idleCycleTick(unsigned long now) {
     switch (_idlePhase) {
         case IDLE_EYES:
             gifPlayerTick();
-            if (inPhase >= IDLE_EYES_MS) {
+            if (inPhase >= (unsigned long)getIdleEyesSec() * 1000UL) {
                 _idlePhase        = IDLE_CLOCK;
                 _idlePhaseStartMs = now;
                 _idleClockDrawMs  = now;
@@ -369,7 +366,7 @@ static void idleCycleTick(unsigned long now) {
                 _idleClockDrawMs = now;
                 drawClockView();
             }
-            if (inPhase >= IDLE_CLOCK_MS) {
+            if (inPhase >= (unsigned long)getIdleClockSec() * 1000UL) {
                 if (WiFi.status() == WL_CONNECTED || weatherScreenHasData()) {
                     _idlePhase = IDLE_WEATHER;
                     weatherScreenEnter();  // may block briefly if cache is stale
@@ -380,7 +377,7 @@ static void idleCycleTick(unsigned long now) {
             }
             break;
         case IDLE_WEATHER:
-            if (inPhase >= IDLE_WEATHER_MS) {
+            if (inPhase >= (unsigned long)getIdleWeatherSec() * 1000UL) {
                 _idlePhase        = IDLE_EYES;
                 _idlePhaseStartMs = now;
             }

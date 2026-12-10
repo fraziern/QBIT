@@ -63,6 +63,10 @@ static bool _timeFormat24h   = true;
 
 // Idle cycle: rotate eyes -> clock -> weather instead of eyes only
 static bool _idleCycle       = false;
+static uint16_t _idleEyesSec    = 20;
+static uint16_t _idleClockSec   = 8;
+static uint16_t _idleWeatherSec = 8;
+static uint16_t clampIdleSec(uint16_t v) { return v < 1 ? 1 : (v > 120 ? 120 : v); }
 
 // Weather factory defaults (used for static init and NVS fallbacks in loadSettings)
 static const char     kWeatherCityDefault[] = "DIT Robotics";
@@ -88,6 +92,12 @@ void setTimeFormat24h(bool val) { _timeFormat24h = val; }
 // ==========================================================================
 bool getIdleCycle() { return _idleCycle; }
 void setIdleCycle(bool val) { _idleCycle = val; }
+uint16_t getIdleEyesSec()    { return _idleEyesSec; }
+uint16_t getIdleClockSec()   { return _idleClockSec; }
+uint16_t getIdleWeatherSec() { return _idleWeatherSec; }
+void setIdleEyesSec(uint16_t sec)    { _idleEyesSec    = clampIdleSec(sec); }
+void setIdleClockSec(uint16_t sec)   { _idleClockSec   = clampIdleSec(sec); }
+void setIdleWeatherSec(uint16_t sec) { _idleWeatherSec = clampIdleSec(sec); }
 
 
 // ==========================================================================
@@ -186,6 +196,9 @@ void loadSettings() {
     _negativeGif     = _prefs.getBool("negGif",    false);
     _timeFormat24h   = _prefs.getBool("time24h",   true);
     _idleCycle       = _prefs.getBool("idleCycle", false);
+    _idleEyesSec     = clampIdleSec(_prefs.getUShort("idleEyes", 20));
+    _idleClockSec    = clampIdleSec(_prefs.getUShort("idleClock", 8));
+    _idleWeatherSec  = clampIdleSec(_prefs.getUShort("idleWx", 8));
     _trexHighScore   = _prefs.getUInt("trexHi",    0);
     _flappyHighScore = _prefs.getUInt("flappyHi",  0);
     _carHighScore    = _prefs.getUInt("carHi",     0);
@@ -245,6 +258,9 @@ void saveSettings() {
     _prefs.putBool("negGif",     _negativeGif);
     _prefs.putBool("time24h",    _timeFormat24h);
     _prefs.putBool("idleCycle",  _idleCycle);
+    _prefs.putUShort("idleEyes",  _idleEyesSec);
+    _prefs.putUShort("idleClock", _idleClockSec);
+    _prefs.putUShort("idleWx",    _idleWeatherSec);
     _prefs.putUInt("trexHi",     _trexHighScore);
     _prefs.putUInt("flappyHi",   _flappyHighScore);
     _prefs.putUInt("carHi",      _carHighScore);
