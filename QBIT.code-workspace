@@ -1,0 +1,10 @@
+{
+  "folders": [
+    { "name": "QBIT (repo root)", "path": "." },
+    { "name": "firmware (PlatformIO)", "path": "firmware" }
+  ],
+  "settings": {
+    "files.exclude": { "firmware/.pio": true },
+    "search.exclude": { "firmware/.pio": true }
+  }
+}
